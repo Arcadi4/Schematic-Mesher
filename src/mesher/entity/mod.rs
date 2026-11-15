@@ -397,13 +397,14 @@ pub(crate) fn get_facing(block: &InputBlock) -> &str {
 
 /// Y rotation angle for a facing direction (radians).
 /// In Minecraft, entity models face south by default (toward +Z).
-/// North = 180deg, South = 0deg, East = -90deg (270), West = 90deg.
+/// `glam` uses a right-handed rotation: Ry(+90°) sends +Z to +X.
+/// North = 180deg, South = 0deg, East = 90deg, West = -90deg.
 pub(crate) fn facing_rotation_rad(facing: &str) -> f32 {
     match facing {
         "north" => std::f32::consts::PI,
         "south" => 0.0,
-        "east" => -std::f32::consts::FRAC_PI_2,
-        "west" => std::f32::consts::FRAC_PI_2,
+        "east" => std::f32::consts::FRAC_PI_2,
+        "west" => -std::f32::consts::FRAC_PI_2,
         _ => std::f32::consts::PI,
     }
 }
@@ -1103,6 +1104,50 @@ mod tests {
             }
         }
         assert!(any_different, "North and south chests should have different vertex positions");
+    }
+
+    #[test]
+    fn cardinal_entity_front_points_toward_its_facing() {
+        for (facing, expected) in [
+            ("north", Vec3::NEG_Z), ("south", Vec3::Z),
+            ("east", Vec3::X), ("west", Vec3::NEG_X),
+        ] {
+            let front = Mat4::from_rotation_y(facing_rotation_rad(facing))
+                .transform_vector3(Vec3::Z);
+            assert!((front - expected).length() < 0.00001, "{facing}: {front:?}");
+        }
+    }
+
+    #[test]
+    fn double_chest_halves_meet_and_locks_face_outward_in_all_directions() {
+        // Vanilla's LEFT half joins the neighbour on its clockwise side.
+        for (facing, partner, axis, front) in [
+            ("north", Vec3::X, 0, Vec3::NEG_Z),
+            ("south", Vec3::NEG_X, 0, Vec3::Z),
+            ("east", Vec3::Z, 2, Vec3::X),
+            ("west", Vec3::NEG_Z, 2, Vec3::NEG_X),
+        ] {
+            let block = InputBlock::new("minecraft:chest").with_property("facing", facing);
+            let half = |side, offset: Vec3| {
+                let (vertices, _, _) = generate_entity_geometry(&block,
+                    &BlockEntityType::DoubleChest { variant: ChestVariant::Normal, side });
+                // The first cube is the bottom; the third cube is the latch.
+                let bottom: Vec<_> = vertices[..24].iter().map(|v| Vec3::from(v.position) + offset).collect();
+                let lock: Vec<_> = vertices[48..].iter().map(|v| Vec3::from(v.position) + offset).collect();
+                let lo = bottom.iter().fold(f32::INFINITY, |n, p| n.min(p[axis]));
+                let hi = bottom.iter().fold(f32::NEG_INFINITY, |n, p| n.max(p[axis]));
+                let center = lock.iter().copied().sum::<Vec3>() / lock.len() as f32;
+                assert!((center - offset - Vec3::new(0.5, 0.0, 0.5)).dot(front) > 0.4,
+                    "{facing}: latch must be on the front");
+                (lo, hi)
+            };
+            let left = half(DoubleChestSide::Left, Vec3::ZERO);
+            let right = half(DoubleChestSide::Right, partner);
+            let gap = if partner[axis] > 0.0 { right.0 - left.1 } else { left.0 - right.1 };
+            assert!(gap.abs() < 0.00001, "{facing}: chest halves have gap {gap}");
+            let span = left.1.max(right.1) - left.0.min(right.0);
+            assert!((span - 30.0 / 16.0).abs() < 0.00001, "{facing}: span {span}");
+        }
     }
 
     #[test]

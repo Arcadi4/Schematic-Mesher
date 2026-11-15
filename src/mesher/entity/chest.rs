@@ -83,7 +83,8 @@ pub(super) fn double_chest_model(variant: ChestVariant, side: DoubleChestSide) -
     let texture_path = format!("{}{}", base, suffix);
 
     // Double chest values from EntityModelJson dump.
-    // Each half is 15 units wide with a 2-unit gap between halves (intentional seam).
+    // Each half is 15 units wide. Their inner faces meet exactly; the two
+    // outer edges together leave one pixel of inset at each end of the chest.
     let (bottom_origin, lid_origin, lock_origin, lock_dims) = match side {
         DoubleChestSide::Left => ([0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, -1.0, 15.0], [1.0, 4.0, 1.0]),
         DoubleChestSide::Right => ([1.0, 0.0, 1.0], [1.0, 0.0, 0.0], [15.0, -1.0, 15.0], [1.0, 4.0, 1.0]),
